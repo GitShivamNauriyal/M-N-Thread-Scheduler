@@ -11,7 +11,7 @@ namespace mn_scheduler {
 using thread_func_t = void (*)();
 
 enum class Priority { HIGH, NORMAL, LOW };
-enum class State { READY, RUNNING, DEAD };
+enum class State { READY, RUNNING, BLOCKED, DEAD };
 
 class ThreadControlBlock {
 public:

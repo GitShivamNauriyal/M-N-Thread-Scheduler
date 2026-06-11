@@ -29,6 +29,7 @@ find_package(Threads REQUIRED)
 add_library(scheduler_core STATIC
     src/thread_control_block.cpp
     src/scheduler.cpp
+    src/green_mutex.cpp
 )
 target_include_directories(scheduler_core PUBLIC include)
 target_link_libraries(scheduler_core PUBLIC Threads::Threads)
@@ -45,6 +46,7 @@ add_executable(scheduler_tests
     tests/test_context_switch.cpp
     tests/test_scheduler.cpp
     tests/test_mn_multiplexing.cpp
+    tests/test_green_mutex.cpp
 )
 
 target_link_libraries(scheduler_tests

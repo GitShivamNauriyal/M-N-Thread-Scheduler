@@ -26,6 +26,10 @@ public:
     // Context switches back to the central hub loop
     static void yield();
 
+    // User-Space Synchronization
+    static void block(std::deque<std::unique_ptr<ThreadControlBlock>>& wait_queue, std::mutex& mtx);
+    static void unblock(std::unique_ptr<ThreadControlBlock> thread);
+
 private:
     // Run Queues
     static std::deque<std::unique_ptr<ThreadControlBlock>> high_queue_;
@@ -36,6 +40,7 @@ private:
     static thread_local std::unique_ptr<ThreadControlBlock> running_thread_ptr_;
     static thread_local ThreadControlBlock* current_thread_;
     static thread_local ucontext_t scheduler_context_;
+    static thread_local std::mutex* unlock_after_swap_;
 
     // Concurrency Primitives
     static std::mutex queue_mutex_;

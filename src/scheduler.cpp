@@ -10,6 +10,7 @@ std::deque<std::unique_ptr<ThreadControlBlock>> Scheduler::low_queue_;
 thread_local std::unique_ptr<ThreadControlBlock> Scheduler::running_thread_ptr_ = nullptr;
 thread_local ThreadControlBlock* Scheduler::current_thread_ = nullptr;
 thread_local ucontext_t Scheduler::scheduler_context_;
+thread_local std::mutex* Scheduler::unlock_after_swap_ = nullptr;
 
 std::mutex Scheduler::queue_mutex_;
 std::condition_variable Scheduler::queue_cv_;
@@ -59,6 +60,37 @@ void Scheduler::yield() {
     current_thread_->set_state(State::READY);
     swapcontext(current_thread_->get_context(), &scheduler_context_);
   }
+}
+
+void Scheduler::block(std::deque<std::unique_ptr<ThreadControlBlock>>& wait_queue, std::mutex& mtx) {
+  {
+      std::lock_guard<std::mutex> lock(queue_mutex_);
+      if (running_thread_ptr_) {
+          running_thread_ptr_->set_state(State::BLOCKED);
+          wait_queue.push_back(std::move(running_thread_ptr_));
+      }
+  }
+  
+  // Register the mutex to be unlocked *after* context swap completes
+  unlock_after_swap_ = &mtx;
+  swapcontext(current_thread_->get_context(), &scheduler_context_);
+}
+
+void Scheduler::unblock(std::unique_ptr<ThreadControlBlock> thread) {
+  if (!thread) return;
+  
+  std::lock_guard<std::mutex> lock(queue_mutex_);
+  thread->set_state(State::READY);
+  thread->reset_wait_cycles();
+  
+  if (thread->get_priority() == Priority::HIGH) {
+      high_queue_.push_back(std::move(thread));
+  } else if (thread->get_priority() == Priority::NORMAL) {
+      normal_queue_.push_back(std::move(thread));
+  } else {
+      low_queue_.push_back(std::move(thread));
+  }
+  queue_cv_.notify_one();
 }
 
 void Scheduler::thread_wrapper() {
@@ -128,6 +160,9 @@ void Scheduler::run() {
             if (running_thread_ptr_) {
                 if (running_thread_ptr_->get_state() == State::DEAD) {
                     running_thread_ptr_.reset();
+                } else if (running_thread_ptr_->get_state() == State::BLOCKED) {
+                    // It was moved to a wait queue inside block(), so we must relinquish ownership
+                    running_thread_ptr_.release();
                 } else {
                     running_thread_ptr_->reset_wait_cycles();
                     if (running_thread_ptr_->get_priority() == Priority::HIGH) {
@@ -156,6 +191,12 @@ void Scheduler::run() {
         if (current_thread_) {
             current_thread_->set_state(State::RUNNING);
             swapcontext(&scheduler_context_, current_thread_->get_context());
+            
+            // Post-Swap Unlocking mechanism: safely unlock the mutex now that the green thread is suspended!
+            if (unlock_after_swap_) {
+                unlock_after_swap_->unlock();
+                unlock_after_swap_ = nullptr;
+            }
         }
     }
     
