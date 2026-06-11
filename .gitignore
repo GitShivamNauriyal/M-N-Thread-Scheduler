@@ -1,0 +1,36 @@
+
+*.md
+!README.md
+
+# CMake build directory
+build/
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+Makefile
+cmake_install.cmake
+install_manifest.txt
+
+# Generated tooling files
+compile_commands.json
+.cache/
+
+# IDE configurations
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Compiled object files & executables
+*.o
+*.obj
+*.out
+*.exe
+*.a
+*.so
+*.dll
+*.dylib
+
+# OS generated files
+.DS_Store
+Thumbs.db
