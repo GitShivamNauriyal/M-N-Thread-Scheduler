@@ -14,7 +14,7 @@ void mock_routine() {
   // set to main_context)
 }
 
-TEST(Phase2Test, StandaloneContextSwitch) {
+TEST(Phase2Test, ContextSwitchingWorkingNormally) {
   execution_flag = 0;
 
   // Create the TCB

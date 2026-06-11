@@ -14,7 +14,7 @@ void concurrent_task() {
     }
 }
 
-TEST(Phase4Test, MNMultiplexingUnderLoad) {
+TEST(Phase4Test, MultiCoreMultiplexingOperational) {
     global_counter = 0;
 
     // Spawn 100 green threads

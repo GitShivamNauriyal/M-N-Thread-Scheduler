@@ -21,7 +21,7 @@ void low_priority_starved_task() {
     }
 }
 
-TEST(Phase3Test, RoundRobinAndPriorityAging) {
+TEST(Phase3Test, PriorityAgingAndYieldingFunctional) {
     execution_order.clear();
 
     // Spawn a low priority task that yields
