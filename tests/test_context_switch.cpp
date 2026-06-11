@@ -17,12 +17,14 @@ void mock_routine() {
 TEST(Phase2Test, StandaloneContextSwitch) {
   execution_flag = 0;
 
-  // Create the TCB and link it back to the main context
-  ThreadControlBlock tcb(mock_routine, &main_context);
+  // Create the TCB
+  ThreadControlBlock tcb(mock_routine);
+  
+  // Manually bind the context for this standalone test
+  tcb.get_context()->uc_link = &main_context;
+  makecontext(tcb.get_context(), mock_routine, 0);
 
   // Swap from the main context to the TCB context
-  // This will save the current state into main_context, and load the state from
-  // tcb
   swapcontext(&main_context, tcb.get_context());
 
   // We should return here after mock_routine finishes and returns via uc_link
