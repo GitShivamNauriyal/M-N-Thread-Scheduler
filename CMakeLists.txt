@@ -23,19 +23,27 @@ FetchContent_MakeAvailable(googletest)
 # --- Include Directories ---
 include_directories(include)
 
-# --- Main Library/Executable ---
-# For now, we compile an executable, but later this might be a static library linked to a runner
+# --- Core Library ---
+add_library(scheduler_core STATIC
+    src/thread_control_block.cpp
+)
+target_include_directories(scheduler_core PUBLIC include)
+
+# --- Main Executable ---
 add_executable(scheduler src/main.cpp)
+target_link_libraries(scheduler PRIVATE scheduler_core)
 
 # --- Test Executable ---
 enable_testing()
 
 add_executable(scheduler_tests
     tests/test_main.cpp
+    tests/test_context_switch.cpp
 )
 
 target_link_libraries(scheduler_tests
     GTest::gtest_main
+    scheduler_core
 )
 
 include(GoogleTest)
