@@ -7,25 +7,51 @@ std::deque<std::unique_ptr<ThreadControlBlock>> Scheduler::high_queue_;
 std::deque<std::unique_ptr<ThreadControlBlock>> Scheduler::normal_queue_;
 std::deque<std::unique_ptr<ThreadControlBlock>> Scheduler::low_queue_;
 
-thread_local ThreadControlBlock *Scheduler::current_thread_ = nullptr;
+thread_local std::unique_ptr<ThreadControlBlock> Scheduler::running_thread_ptr_ = nullptr;
+thread_local ThreadControlBlock* Scheduler::current_thread_ = nullptr;
 thread_local ucontext_t Scheduler::scheduler_context_;
+
+std::mutex Scheduler::queue_mutex_;
+std::condition_variable Scheduler::queue_cv_;
+std::vector<std::thread> Scheduler::workers_;
+std::atomic<bool> Scheduler::is_active_{false};
+
+void Scheduler::start_workers(size_t num_workers) {
+    if (is_active_) return;
+    is_active_ = true;
+    for (size_t i = 0; i < num_workers; ++i) {
+        workers_.emplace_back(&Scheduler::run);
+    }
+}
+
+void Scheduler::stop_workers() {
+    is_active_ = false;
+    queue_cv_.notify_all();
+    for (auto& worker : workers_) {
+        if (worker.joinable()) {
+            worker.join();
+        }
+    }
+    workers_.clear();
+}
 
 void Scheduler::spawn(thread_func_t func, Priority priority) {
   auto tcb = std::make_unique<ThreadControlBlock>(func, priority);
 
-  // The Hub Context will be resumed when this thread finishes
-  tcb->get_context()->uc_link = &scheduler_context_;
-
   // Bind to the static wrapper
   makecontext(tcb->get_context(), thread_wrapper, 0);
 
-  if (priority == Priority::HIGH) {
-    high_queue_.push_back(std::move(tcb));
-  } else if (priority == Priority::NORMAL) {
-    normal_queue_.push_back(std::move(tcb));
-  } else {
-    low_queue_.push_back(std::move(tcb));
+  {
+      std::lock_guard<std::mutex> lock(queue_mutex_);
+      if (priority == Priority::HIGH) {
+        high_queue_.push_back(std::move(tcb));
+      } else if (priority == Priority::NORMAL) {
+        normal_queue_.push_back(std::move(tcb));
+      } else {
+        low_queue_.push_back(std::move(tcb));
+      }
   }
+  queue_cv_.notify_one();
 }
 
 void Scheduler::yield() {
@@ -39,8 +65,12 @@ void Scheduler::thread_wrapper() {
   if (current_thread_) {
     current_thread_->execute();
     current_thread_->set_state(State::DEAD);
+    
+    // Explicitly swap back to the executing worker's hub context.
+    // This perfectly bypasses the static `uc_link` limitation and allows OS workers to 
+    // independently pick up and finish green threads safely!
+    swapcontext(current_thread_->get_context(), &scheduler_context_);
   }
-  // Implicitly returns via uc_link back to scheduler_context_
 }
 
 std::unique_ptr<ThreadControlBlock> Scheduler::fetch_next_thread() {
@@ -91,38 +121,45 @@ void Scheduler::age_queues() {
 }
 
 void Scheduler::run() {
-  while (true) {
-    auto next_thread = fetch_next_thread();
-    if (!next_thread)
-      break; // All queues empty, we are done!
+    while (true) {
+        {
+            std::unique_lock<std::mutex> lock(queue_mutex_);
 
-    current_thread_ = next_thread.get();
-    current_thread_->set_state(State::RUNNING);
+            if (running_thread_ptr_) {
+                if (running_thread_ptr_->get_state() == State::DEAD) {
+                    running_thread_ptr_.reset();
+                } else {
+                    running_thread_ptr_->reset_wait_cycles();
+                    if (running_thread_ptr_->get_priority() == Priority::HIGH) {
+                        high_queue_.push_back(std::move(running_thread_ptr_));
+                    } else if (running_thread_ptr_->get_priority() == Priority::NORMAL) {
+                        normal_queue_.push_back(std::move(running_thread_ptr_));
+                    } else {
+                        low_queue_.push_back(std::move(running_thread_ptr_));
+                    }
+                }
+            }
 
-    // Context switch into the thread
-    swapcontext(&scheduler_context_, current_thread_->get_context());
+            queue_cv_.wait(lock, [] {
+                return !high_queue_.empty() || !normal_queue_.empty() || !low_queue_.empty() || !is_active_;
+            });
 
-    // We return here either because the thread yielded, or it finished
-    if (current_thread_->get_state() == State::DEAD) {
-      // The unique_ptr will go out of scope at the end of this block, safely
-      // freeing the stack. Do not re-queue.
-    } else {
-      // Thread yielded, requeue it
-      current_thread_->reset_wait_cycles();
-      if (current_thread_->get_priority() == Priority::HIGH) {
-        high_queue_.push_back(std::move(next_thread));
-      } else if (current_thread_->get_priority() == Priority::NORMAL) {
-        normal_queue_.push_back(std::move(next_thread));
-      } else {
-        low_queue_.push_back(std::move(next_thread));
-      }
+            if (!is_active_ && high_queue_.empty() && normal_queue_.empty() && low_queue_.empty()) {
+                break;
+            }
+
+            age_queues();
+            running_thread_ptr_ = fetch_next_thread();
+            current_thread_ = running_thread_ptr_.get();
+        }
+
+        if (current_thread_) {
+            current_thread_->set_state(State::RUNNING);
+            swapcontext(&scheduler_context_, current_thread_->get_context());
+        }
     }
-
-    // Apply starvation prevention
-    age_queues();
-  }
-
-  current_thread_ = nullptr;
+    
+    current_thread_ = nullptr;
 }
 
 } // namespace mn_scheduler

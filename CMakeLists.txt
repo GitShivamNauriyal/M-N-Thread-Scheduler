@@ -24,11 +24,14 @@ FetchContent_MakeAvailable(googletest)
 include_directories(include)
 
 # --- Core Library ---
+find_package(Threads REQUIRED)
+
 add_library(scheduler_core STATIC
     src/thread_control_block.cpp
     src/scheduler.cpp
 )
 target_include_directories(scheduler_core PUBLIC include)
+target_link_libraries(scheduler_core PUBLIC Threads::Threads)
 
 # --- Main Executable ---
 add_executable(scheduler src/main.cpp)
@@ -41,6 +44,7 @@ add_executable(scheduler_tests
     tests/test_main.cpp
     tests/test_context_switch.cpp
     tests/test_scheduler.cpp
+    tests/test_mn_multiplexing.cpp
 )
 
 target_link_libraries(scheduler_tests

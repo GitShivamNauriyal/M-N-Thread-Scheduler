@@ -31,8 +31,9 @@ TEST(Phase3Test, RoundRobinAndPriorityAging) {
     Scheduler::spawn(normal_priority_task, Priority::NORMAL);
     Scheduler::spawn(high_priority_task, Priority::HIGH);
 
-    // Run the scheduler hub
-    Scheduler::run();
+    // Run the scheduler hub with 1 worker to ensure deterministic sequence
+    Scheduler::start_workers(1);
+    Scheduler::stop_workers();
 
     // Expected logic:
     // 1. HIGH queue runs first (task 1)
